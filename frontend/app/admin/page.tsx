@@ -6,10 +6,9 @@ import {
   materials, courses, departments, ApiError,
   type Material, type Page, type Course, type Department,
 } from "@/lib/api";
-import { useAuthStore } from "@/lib/auth-store";
 import AuthGuard from "@/components/auth-guard";
 import Navbar from "@/components/navbar";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -100,8 +99,13 @@ function ApprovalsTab() {
             </div>
           </div>
           <div className="flex gap-2 shrink-0 mt-0.5">
-            <a href={m.fileUrl} target="_blank" rel="noopener noreferrer">
-              <Button size="sm" variant="outline" className="h-7 text-xs">Preview</Button>
+            <a
+              href={m.fileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({ size: "sm", variant: "outline", className: "h-7 text-xs" })}
+            >
+              Preview
             </a>
             <Button
               size="sm" variant="outline" className="h-7 text-xs"
@@ -324,23 +328,8 @@ function CoursesTab() {
 
 // ── Main admin page ───────────────────────────────────────────────────────────
 export default function AdminPage() {
-  const user = useAuthStore((s) => s.user);
-
-  if (user?.role !== "ADMIN") {
-    return (
-      <AuthGuard>
-        <div className="min-h-screen flex flex-col bg-background">
-          <Navbar />
-          <div className="flex-1 flex items-center justify-center text-muted-foreground">
-            Admin access required.
-          </div>
-        </div>
-      </AuthGuard>
-    );
-  }
-
   return (
-    <AuthGuard>
+    <AuthGuard adminOnly>
       <div className="min-h-screen flex flex-col bg-background">
         <Navbar />
         <main className="flex-1 mx-auto w-full max-w-5xl px-4 py-6">

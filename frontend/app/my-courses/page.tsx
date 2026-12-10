@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { courses, type Course } from "@/lib/api";
+import { courses, ApiError, type Course } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import AuthGuard from "@/components/auth-guard";
 import Navbar from "@/components/navbar";
@@ -44,18 +44,23 @@ export default function MyCoursesPage() {
   useEffect(() => { if (user?.role === "ADMIN") router.replace("/dashboard"); }, [user, router]);
 
   useEffect(() => {
+    if (user?.role === "ADMIN") return;
     courses.enrolled()
       .then((data) => setList([...data].sort((a, b) => a.code.localeCompare(b.code))))
       .catch(() => toast.error("Failed to load courses"))
       .finally(() => setLoading(false));
-  }, []);
+  }, [user?.role]);
 
   async function handleUnenroll(e: React.MouseEvent, id: string) {
     e.stopPropagation();
     if (!confirm("Unenroll from this course?")) return;
-    await courses.unenroll(id).catch((err) => toast.error(err.message));
-    setList((l) => l.filter((c) => c.id !== id));
-    toast.success("Unenrolled");
+    try {
+      await courses.unenroll(id);
+      setList((l) => l.filter((c) => c.id !== id));
+      toast.success("Unenrolled");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Unenroll failed");
+    }
   }
 
   return (

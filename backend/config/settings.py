@@ -2,7 +2,8 @@
 Django settings for EDU ClassRepo.
 
 Every secret and environment-specific value comes from environment variables
-(loaded from backend/.env in development). See .env.example for the full list.
+(loaded from backend/.env in development). See backend/.env.example for the
+full list, with a comment on each one.
 """
 import os
 from pathlib import Path
@@ -17,9 +18,30 @@ load_dotenv(BASE_DIR / ".env")
 
 # ── Core ─────────────────────────────────────────────────────────────────────
 
-SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-insecure-key-do-not-use-in-production")
+_DEV_SECRET_KEY = "dev-only-insecure-key-do-not-use-in-production"
+
 DEBUG = os.getenv("DEBUG", "false").lower() == "true"
-ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+SECRET_KEY = os.getenv("SECRET_KEY", "").strip() or _DEV_SECRET_KEY
+if not DEBUG and SECRET_KEY == _DEV_SECRET_KEY:
+    raise ImproperlyConfigured(
+        "SECRET_KEY is not set. Set it in the environment (Render generates one "
+        "from render.yaml), or set DEBUG=true for local development."
+    )
+
+
+def _csv(name, default=""):
+    return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
+
+
+ALLOWED_HOSTS = _csv("ALLOWED_HOSTS", "localhost,127.0.0.1")
+CSRF_TRUSTED_ORIGINS = _csv("CSRF_TRUSTED_ORIGINS")
+
+# Render injects the service's public hostname, so a fresh deploy works without
+# hand-copying the onrender.com URL into ALLOWED_HOSTS.
+RENDER_EXTERNAL_HOSTNAME = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+if RENDER_EXTERNAL_HOSTNAME:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
+    CSRF_TRUSTED_ORIGINS.append(f"https://{RENDER_EXTERNAL_HOSTNAME}")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -30,6 +52,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "corsheaders",
+    "apps.common",
     "apps.accounts",
     "apps.academics",
     "apps.materials",
@@ -135,20 +158,55 @@ JWT_SECRET = os.getenv("JWT_SECRET", SECRET_KEY)
 JWT_ACCESS_TTL_SECONDS = 15 * 60          # access token: 15 minutes
 REFRESH_TOKEN_TTL_DAYS = 7                # refresh token: 7 days, rotated on use
 OTP_TTL_MINUTES = 10                      # email verification code: 10 minutes
+OTP_MAX_ATTEMPTS = 5                      # wrong guesses before a code is burned
 
 
 # ── App-specific settings ────────────────────────────────────────────────────
 
 EMAIL_ALLOWED_DOMAIN = os.getenv("EMAIL_ALLOWED_DOMAIN", "eastdelta.edu.bd")
 
-# OTP emails are sent with Django's built-in SMTP email framework.
-EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+# ── Email (OTP codes) ────────────────────────────────────────────────────────
+# Render's free plan blocks outbound SMTP (ports 25/465/587), so production mail
+# goes out over Brevo's HTTPS API instead. EMAIL_PROVIDER picks the transport:
+#
+#   brevo   - Brevo transactional API over HTTPS (needs BREVO_API_KEY). Works on Render free.
+#   smtp    - plain SMTP (needs MAIL_USERNAME + MAIL_PASSWORD). Paid hosts / local only.
+#   console - prints the email (and the OTP) to the server log. Local development.
+#
+# Left unset, it is chosen from what is configured: Brevo key > SMTP password > console.
+
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "").strip()
+EMAIL_HOST_USER = os.getenv("MAIL_USERNAME", "").strip()
+EMAIL_HOST_PASSWORD = os.getenv("MAIL_PASSWORD", "")
+
+EMAIL_PROVIDER = os.getenv("EMAIL_PROVIDER", "").strip().lower() or (
+    "brevo" if BREVO_API_KEY else "smtp" if EMAIL_HOST_PASSWORD else "console"
+)
+_EMAIL_BACKENDS = {
+    "brevo": "apps.common.email_backends.BrevoEmailBackend",
+    "smtp": "django.core.mail.backends.smtp.EmailBackend",
+    "console": "django.core.mail.backends.console.EmailBackend",
+}
+if EMAIL_PROVIDER not in _EMAIL_BACKENDS:
+    raise ImproperlyConfigured(
+        f"EMAIL_PROVIDER must be one of {', '.join(_EMAIL_BACKENDS)} (got {EMAIL_PROVIDER!r})."
+    )
+if EMAIL_PROVIDER == "brevo" and not BREVO_API_KEY:
+    raise ImproperlyConfigured("EMAIL_PROVIDER=brevo needs BREVO_API_KEY.")
+EMAIL_BACKEND = _EMAIL_BACKENDS[EMAIL_PROVIDER]
+
 EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_USE_TLS = True
-EMAIL_HOST_USER = os.getenv("MAIL_USERNAME", "")
-EMAIL_HOST_PASSWORD = os.getenv("MAIL_PASSWORD", "")
-DEFAULT_FROM_EMAIL = f"EDU ClassRepo <{EMAIL_HOST_USER or 'noreply@eastdelta.edu.bd'}>"
+EMAIL_TIMEOUT = 15
+
+# The sender address. With Brevo it must be a sender verified in your Brevo account.
+MAIL_FROM = os.getenv("MAIL_FROM", "").strip() or EMAIL_HOST_USER or "noreply@eastdelta.edu.bd"
+DEFAULT_FROM_EMAIL = f"EDU ClassRepo <{MAIL_FROM}>"
+
+# OTP emails go out on a background thread so the request returns immediately.
+# Tests turn this off to assert on the outbox synchronously.
+EMAIL_ASYNC = os.getenv("EMAIL_ASYNC", "true").lower() == "true"
 
 # Cloudflare R2 (S3-compatible object storage) — file blobs never touch the DB
 R2_ENDPOINT = os.getenv("R2_ENDPOINT", "")
@@ -190,7 +248,7 @@ ADMIN_ACCOUNTS = [a for a in (_admin_account(s) for s in ADMIN_SLOTS) if a]
 
 # ── CORS ─────────────────────────────────────────────────────────────────────
 
-CORS_ALLOWED_ORIGINS = os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000").split(",")
+CORS_ALLOWED_ORIGINS = _csv("CORS_ALLOWED_ORIGINS", "http://localhost:3000")
 CORS_ALLOW_CREDENTIALS = True
 
 
@@ -220,3 +278,14 @@ LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
 USE_I18N = True
 USE_TZ = True
+
+
+# ── Logging ──────────────────────────────────────────────────────────────────
+# Everything to stdout, so failed emails and uploads show up in Render's logs.
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": os.getenv("LOG_LEVEL", "INFO")},
+}

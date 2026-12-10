@@ -40,6 +40,7 @@ export default function CoursePage({ params }: { params: Promise<{ courseId: str
   const isAdmin = user?.role === "ADMIN";
 
   const [course, setCourse]           = useState<Course | null>(null);
+  const [notFound, setNotFound]       = useState(false);
   const [facultyList, setFacultyList] = useState<FacultyMember[]>([]);
   const [result, setResult]           = useState<Page<Material> | null>(null);
   const [selectedFaculty, setSelectedFaculty] = useState(FACULTY_ALL);
@@ -56,10 +57,11 @@ export default function CoursePage({ params }: { params: Promise<{ courseId: str
   const [newFacultyShortForm, setNewFacultyShortForm] = useState("");
   const [renameOpen, setRenameOpen]   = useState<{ id: string; name: string } | null>(null);
   const [newName, setNewName]         = useState("");
+  const [uploading, setUploading]     = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    courses.get(courseId).then(setCourse).catch(() => toast.error("Course not found"));
+    courses.get(courseId).then(setCourse).catch(() => setNotFound(true));
     faculty.list().then(setFacultyList).catch(() => {});
   }, [courseId]);
 
@@ -101,6 +103,9 @@ export default function CoursePage({ params }: { params: Promise<{ courseId: str
       if (!uploadFacultyId) { toast.error("Please select a faculty member"); return; }
     }
 
+    if (file.size > 50 * 1024 * 1024) { toast.error("File is too large (max 50 MB)"); return; }
+
+    setUploading(true);
     try {
       const opts = addNewFaculty
         ? { facultyName: newFacultyName, facultyShortForm: newFacultyShortForm }
@@ -114,25 +119,46 @@ export default function CoursePage({ params }: { params: Promise<{ courseId: str
       fetchMaterials();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
     }
   }
 
+  function errorText(err: unknown, fallback: string) {
+    return err instanceof ApiError ? err.message : fallback;
+  }
+
   async function handleApprove(id: string) {
-    await materials.approve(id).catch((err) => toast.error(err.message));
-    fetchMaterials();
+    try {
+      await materials.approve(id);
+      toast.success("Approved");
+      fetchMaterials();
+    } catch (err) {
+      toast.error(errorText(err, "Approve failed"));
+    }
   }
 
   async function handleDelete(id: string) {
     if (!confirm("Delete this file?")) return;
-    await materials.delete(id).catch((err) => toast.error(err.message));
-    fetchMaterials();
+    try {
+      await materials.delete(id);
+      toast.success("File deleted");
+      fetchMaterials();
+    } catch (err) {
+      toast.error(errorText(err, "Delete failed"));
+    }
   }
 
   async function handleRename() {
     if (!renameOpen || !newName.trim()) return;
-    await materials.rename(renameOpen.id, newName.trim()).catch((err) => toast.error(err.message));
-    setRenameOpen(null);
-    fetchMaterials();
+    try {
+      await materials.rename(renameOpen.id, newName.trim());
+      toast.success("File renamed");
+      setRenameOpen(null);
+      fetchMaterials();
+    } catch (err) {
+      toast.error(errorText(err, "Rename failed"));
+    }
   }
 
   return (
@@ -147,7 +173,7 @@ export default function CoursePage({ params }: { params: Promise<{ courseId: str
                 ← Courses
               </Link>
               <h1 className="text-2xl font-bold mt-1">
-                {course ? `${course.code} — ${course.title}` : "Loading…"}
+                {course ? `${course.code} — ${course.title}` : notFound ? "Course not found" : "Loading…"}
               </h1>
               {course && (
                 <p className="text-sm text-muted-foreground">
@@ -155,10 +181,9 @@ export default function CoursePage({ params }: { params: Promise<{ courseId: str
                 </p>
               )}
             </div>
+            {course && (
             <Dialog open={uploadOpen} onOpenChange={(o) => { setUploadOpen(o); if (!o) resetUploadForm(); }}>
-              <DialogTrigger>
-                <Button>Upload File</Button>
-              </DialogTrigger>
+              <DialogTrigger render={<Button />}>Upload File</DialogTrigger>
               <DialogContent>
                 <DialogHeader>
                   <DialogTitle>Upload Study Material</DialogTitle>
@@ -252,10 +277,13 @@ export default function CoursePage({ params }: { params: Promise<{ courseId: str
                     className="block w-full text-sm text-muted-foreground file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-sm file:font-medium file:bg-secondary file:text-secondary-foreground hover:file:bg-secondary/80"
                   />
                   <p className="text-xs text-muted-foreground">PDF, Word, PowerPoint, images — max 50 MB</p>
-                  <Button type="submit" className="w-full">Upload</Button>
+                  <Button type="submit" className="w-full" disabled={uploading}>
+                    {uploading ? "Uploading…" : "Upload"}
+                  </Button>
                 </form>
               </DialogContent>
             </Dialog>
+            )}
           </div>
 
           {/* Faculty search */}

@@ -1,5 +1,7 @@
 """Material (note) endpoints: browse, upload, and admin moderation."""
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Q
 from rest_framework import status
 from rest_framework.exceptions import NotFound, ParseError, PermissionDenied, ValidationError
 from rest_framework.generics import ListAPIView
@@ -40,7 +42,12 @@ def _get_material_or_404(material_id):
 
 
 class CourseMaterialsView(ListAPIView):
-    """GET /api/materials/course/{courseId} — public sees APPROVED, admin sees all."""
+    """GET /api/materials/course/{courseId}
+
+    Everyone sees APPROVED files. A signed-in student also sees their own
+    PENDING uploads (shown with a "Pending" badge), so an upload never seems to
+    vanish while it waits for review. Admins see everything.
+    """
 
     permission_classes = [AllowAny]
     serializer_class = MaterialSerializer
@@ -48,9 +55,14 @@ class CourseMaterialsView(ListAPIView):
     def get_queryset(self):
         queryset = _material_queryset().filter(course_id=self.kwargs["course_id"])
 
-        is_admin = bool(self.request.user and getattr(self.request.user, "is_admin", False))
-        if not is_admin:
+        user = self.request.user
+        if user is None or not user.is_authenticated:
             queryset = queryset.filter(status=Material.Status.APPROVED)
+        elif not user.is_admin:
+            queryset = queryset.filter(
+                Q(status=Material.Status.APPROVED)
+                | Q(status=Material.Status.PENDING, uploader=user)
+            )
 
         faculty_id = self.request.query_params.get("facultyId")
         if faculty_id:
@@ -80,8 +92,9 @@ class UploadView(APIView):
         if file.content_type not in ALLOWED_CONTENT_TYPES:
             raise ParseError("File type not allowed (PDF, Word, PowerPoint, or image)")
 
-        course = Course.objects.filter(id=request.data.get("course_id")).first()
-        if course is None:
+        try:
+            course = Course.objects.get(id=request.data.get("course_id"))
+        except (Course.DoesNotExist, ValueError, DjangoValidationError):
             raise ValidationError("Unknown course")
 
         faculty = self._resolve_faculty(request)
@@ -93,7 +106,7 @@ class UploadView(APIView):
             course=course,
             faculty=faculty,
             uploader=request.user,
-            file_name=file.name,
+            file_name=file.name[:300],
             file_url=file_url,
             file_size=file.size,
             content_type=file.content_type,
@@ -111,7 +124,10 @@ class UploadView(APIView):
     def _resolve_faculty(request):
         faculty_id = request.data.get("faculty_id")
         if faculty_id:
-            return Faculty.objects.filter(id=faculty_id).first()
+            try:
+                return Faculty.objects.get(id=faculty_id)
+            except (Faculty.DoesNotExist, ValueError, DjangoValidationError):
+                raise ValidationError("Unknown faculty member")
 
         short_form = (request.data.get("faculty_short_form") or "").strip()
         name = (request.data.get("faculty_name") or "").strip()

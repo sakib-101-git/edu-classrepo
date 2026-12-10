@@ -56,10 +56,14 @@ class CourseListCreateView(ListAPIView):
         code = (request.data.get("code") or "").strip().upper()
         title = (request.data.get("title") or "").strip()
         dept_code = (request.data.get("department_code") or "").strip().upper()
-        credit_hours = request.data.get("credit_hours") or 3.0
-
         if not code or not title or not dept_code:
             raise ValidationError("code, title and departmentCode are required")
+        try:
+            credit_hours = float(request.data.get("credit_hours") or 3.0)
+        except (TypeError, ValueError):
+            raise ValidationError("creditHours must be a number")
+        if not 0 < credit_hours <= 12:
+            raise ValidationError("creditHours must be between 0 and 12")
         if Course.objects.filter(code__iexact=code).exists():
             raise Conflict(f"Course {code} already exists")
 
@@ -68,7 +72,7 @@ class CourseListCreateView(ListAPIView):
             raise ValidationError(f"Unknown department: {dept_code}")
 
         course = Course.objects.create(
-            code=code, title=title, department=department, credit_hours=float(credit_hours)
+            code=code, title=title, department=department, credit_hours=credit_hours
         )
         return Response(CourseSerializer(course).data, status=status.HTTP_201_CREATED)
 

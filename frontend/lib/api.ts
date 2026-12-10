@@ -1,4 +1,5 @@
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+// The Django API. Locally `python manage.py runserver` listens on 8000.
+const BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
 
 let accessToken: string | null = null;
 
@@ -46,18 +47,36 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
   return res.json() as Promise<T>;
 }
 
-async function tryRefresh(): Promise<boolean> {
-  // Lazy import to avoid circular dep — store is a client module
-  try {
-    const { useAuthStore } = await import("./auth-store");
-    const refreshToken = useAuthStore.getState().getRefreshToken();
-    if (!refreshToken) return false;
+// One refresh at a time: refresh tokens are single-use, so two parallel 401s
+// must share the same refresh call instead of racing and burning each other.
+let refreshInFlight: Promise<boolean> | null = null;
 
+function tryRefresh(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = doRefresh().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+async function doRefresh(): Promise<boolean> {
+  // Lazy import to avoid circular dep — store is a client module
+  const { useAuthStore } = await import("./auth-store");
+  const refreshToken = useAuthStore.getState().getRefreshToken();
+  if (!refreshToken) return false;
+
+  try {
     const data = await auth.refresh(refreshToken);
     useAuthStore.getState().setAuth(data.user, data.accessToken, data.refreshToken);
     return true;
-  } catch {
+  } catch (err) {
     setAccessToken(null);
+    // The server said the session is over (expired, revoked, password changed):
+    // sign out locally so AuthGuard sends the user to the login page.
+    if (err instanceof ApiError && err.status < 500) {
+      useAuthStore.getState().clearAuth();
+    }
     return false;
   }
 }
@@ -102,6 +121,21 @@ export const auth = {
     request<void>("/api/auth/logout", {
       method: "POST",
       body: JSON.stringify({ refreshToken }),
+      skipAuth: true,
+    }),
+
+  forgotPassword: (email: string) =>
+    request<OtpSentResponse>("/api/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+      skipAuth: true,
+    }),
+
+  resetPassword: (email: string, otp: string, newPassword: string) =>
+    request<{ message: string }>("/api/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ email, otp, newPassword }),
+      skipAuth: true,
     }),
 };
 
@@ -114,6 +148,12 @@ export const users = {
     fd.append("file", file);
     return request<{ profilePicUrl: string }>("/api/users/me/profile-pic", { method: "POST", body: fd });
   },
+
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<AuthResponse>("/api/users/me/password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
 };
 
 // ── Courses ───────────────────────────────────────────────────────────────────
@@ -123,7 +163,7 @@ export const courses = {
     if (params?.dept)   q.set("dept", params.dept);
     if (params?.search) q.set("search", params.search);
     if (params?.page != null) q.set("page", String(params.page));
-    if (params?.size)   q.set("size", String(params.size ?? 20));
+    if (params?.size)   q.set("size", String(params.size));
     return request<Page<Course>>(`/api/courses?${q}`);
   },
 

@@ -10,11 +10,34 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export default function SettingsPage() {
-  const { user, updateUser } = useAuthStore();
+  const { user, updateUser, setAuth } = useAuthStore();
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [currentPw, setCurrentPw] = useState("");
+  const [newPw, setNewPw]         = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [savingPw, setSavingPw]   = useState(false);
+
+  async function handlePasswordChange(e: React.FormEvent) {
+    e.preventDefault();
+    if (newPw.length < 8) { toast.error("New password must be at least 8 characters"); return; }
+    if (newPw !== confirmPw) { toast.error("The two new passwords don't match"); return; }
+    setSavingPw(true);
+    try {
+      const res = await users.changePassword(currentPw, newPw);
+      setAuth(res.user, res.accessToken, res.refreshToken);
+      setCurrentPw(""); setNewPw(""); setConfirmPw("");
+      toast.success("Password changed. Other devices were signed out.");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Could not change the password");
+    } finally {
+      setSavingPw(false);
+    }
+  }
 
   const initials = user?.name
     .split(" ")
@@ -26,6 +49,10 @@ export default function SettingsPage() {
   async function handlePicUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!["image/jpeg", "image/png", "image/gif", "image/webp"].includes(file.type)) {
+      toast.error("Choose a JPG, PNG, GIF or WebP image");
+      return;
+    }
     if (file.size > 5 * 1024 * 1024) {
       toast.error("Image must be under 5 MB");
       return;
@@ -74,11 +101,11 @@ export default function SettingsPage() {
                   >
                     {uploading ? "Uploading…" : "Change Photo"}
                   </Button>
-                  <p className="text-xs text-muted-foreground mt-1">JPG, PNG or GIF — max 5 MB</p>
+                  <p className="text-xs text-muted-foreground mt-1">JPG, PNG, GIF or WebP — max 5 MB</p>
                   <input
                     ref={fileRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/gif"
+                    accept="image/jpeg,image/png,image/gif,image/webp"
                     className="hidden"
                     onChange={handlePicUpload}
                   />
@@ -114,6 +141,55 @@ export default function SettingsPage() {
                   <p className="font-medium">{user?.semesterNumber ?? "—"}</p>
                 </div>
               </div>
+            </CardContent>
+          </Card>
+
+          {/* Password */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Password</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handlePasswordChange} className="space-y-4 max-w-sm">
+                <div className="space-y-1.5">
+                  <Label htmlFor="current-password">Current password</Label>
+                  <Input
+                    id="current-password"
+                    type="password"
+                    value={currentPw}
+                    onChange={(e) => setCurrentPw(e.target.value)}
+                    autoComplete="current-password"
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="new-password">New password</Label>
+                  <Input
+                    id="new-password"
+                    type="password"
+                    value={newPw}
+                    onChange={(e) => setNewPw(e.target.value)}
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="confirm-password">Confirm new password</Label>
+                  <Input
+                    id="confirm-password"
+                    type="password"
+                    value={confirmPw}
+                    onChange={(e) => setConfirmPw(e.target.value)}
+                    autoComplete="new-password"
+                    minLength={8}
+                    required
+                  />
+                </div>
+                <Button type="submit" variant="outline" disabled={savingPw}>
+                  {savingPw ? "Saving…" : "Change password"}
+                </Button>
+              </form>
             </CardContent>
           </Card>
         </main>

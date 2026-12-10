@@ -15,6 +15,17 @@ class RegisterSerializer(serializers.Serializer):
     semester_number = serializers.IntegerField(required=False, min_value=1, max_value=15)
 
 
+class ResetPasswordSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=150)
+    otp = serializers.CharField(min_length=6, max_length=6)
+    new_password = serializers.CharField(min_length=8, max_length=128)
+
+
+class ChangePasswordSerializer(serializers.Serializer):
+    current_password = serializers.CharField(max_length=128)
+    new_password = serializers.CharField(min_length=8, max_length=128)
+
+
 class UserSummarySerializer(serializers.ModelSerializer):
     """User shape returned by /api/users/me and inside AuthResponse.
 

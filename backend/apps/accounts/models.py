@@ -84,11 +84,24 @@ class RefreshToken(models.Model):
 
 
 class OtpToken(models.Model):
-    """6-digit email verification code, valid for 10 minutes."""
+    """6-digit emailed code, valid for 10 minutes.
+
+    One table serves both flows; `purpose` keeps a password-reset code from
+    verifying an email and the other way round. `attempts` counts wrong guesses
+    so a code can't be brute-forced across IPs once the throttle is spread out.
+    """
+
+    class Purpose(models.TextChoices):
+        VERIFY_EMAIL = "VERIFY_EMAIL"
+        RESET_PASSWORD = "RESET_PASSWORD"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     email = models.EmailField(max_length=255)
     otp_code = models.CharField(max_length=6)
+    purpose = models.CharField(
+        max_length=20, choices=Purpose.choices, default=Purpose.VERIFY_EMAIL
+    )
+    attempts = models.PositiveSmallIntegerField(default=0)
     expires_at = models.DateTimeField()
     used = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
