@@ -86,6 +86,7 @@ def _otp_sent_response(email, http_status=status.HTTP_200_OK):
 
 class RegisterView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []  # a stale token must not block sign-in
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "otp"
 
@@ -137,6 +138,7 @@ class RegisterView(APIView):
 
 class VerifyEmailView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []  # a stale token must not block sign-in
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "otp"
 
@@ -158,6 +160,7 @@ class VerifyEmailView(APIView):
 
 class ResendOtpView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []  # a stale token must not block sign-in
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "otp"
 
@@ -174,6 +177,7 @@ class ResendOtpView(APIView):
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []  # a stale token must not block sign-in
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "auth"
 
@@ -193,6 +197,7 @@ class LoginView(APIView):
 
 class RefreshView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []  # a stale token must not block sign-in
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "auth"
 
@@ -225,6 +230,7 @@ class ForgotPasswordView(APIView):
     so the endpoint can't be used to find out who is registered."""
 
     permission_classes = [AllowAny]
+    authentication_classes = []  # a stale token must not block sign-in
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "otp"
 
@@ -242,6 +248,7 @@ class ForgotPasswordView(APIView):
 
 class ResetPasswordView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []  # a stale token must not block sign-in
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "otp"
 
@@ -267,6 +274,7 @@ class ResetPasswordView(APIView):
 
 class LogoutView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []  # a stale token must not block sign-in
 
     def post(self, request):
         value = request.data.get("refresh_token") or request.data.get("refreshToken")
