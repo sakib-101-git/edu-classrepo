@@ -10,12 +10,32 @@ from pathlib import Path
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
+from rest_framework.exceptions import APIException
 
 logger = logging.getLogger(__name__)
 
+_REQUIRED = ("R2_ENDPOINT", "R2_ACCESS_KEY", "R2_SECRET_KEY", "R2_BUCKET", "R2_PUBLIC_URL")
+
+
+class StorageUnavailable(APIException):
+    status_code = 503
+    default_detail = "File storage is not configured on the server"
+
+
+class StorageError(APIException):
+    status_code = 502
+    default_detail = "Could not save the file. Please try again."
+
+
+def is_configured():
+    return all(getattr(settings, name) for name in _REQUIRED)
+
 
 def _client():
+    if not is_configured():
+        raise StorageUnavailable()
     return boto3.client(
         "s3",
         endpoint_url=settings.R2_ENDPOINT,
@@ -27,13 +47,18 @@ def _client():
 
 
 def _upload(file, key):
-    _client().upload_fileobj(
-        file,
-        settings.R2_BUCKET,
-        key,
-        ExtraArgs={"ContentType": file.content_type or "application/octet-stream"},
-    )
-    return f"{settings.R2_PUBLIC_URL}/{key}"
+    client = _client()
+    try:
+        client.upload_fileobj(
+            file,
+            settings.R2_BUCKET,
+            key,
+            ExtraArgs={"ContentType": file.content_type or "application/octet-stream"},
+        )
+    except (BotoCoreError, ClientError) as exc:
+        logger.exception("R2 upload failed for key %s", key)
+        raise StorageError() from exc
+    return f"{settings.R2_PUBLIC_URL.rstrip('/')}/{key}"
 
 
 def upload_material(file, course_id, uploader_id):
@@ -43,14 +68,18 @@ def upload_material(file, course_id, uploader_id):
 
 def upload_profile_pic(file, user_id):
     ext = Path(file.name).suffix
-    # Fixed key per user — a new upload overwrites the old picture.
-    return _upload(file, f"profiles/{user_id}{ext}")
+    # Fixed key per user — a new upload overwrites the old picture. The version
+    # query string changes on every upload so browsers don't keep the old image.
+    url = _upload(file, f"profiles/{user_id}{ext}")
+    return f"{url}?v={uuid.uuid4().hex[:8]}"
 
 
 def delete_by_url(file_url):
     """Best-effort delete: a failed R2 delete is logged, never raised,
     so the DB row can still be removed (same behavior as the old backend)."""
-    prefix = f"{settings.R2_PUBLIC_URL}/"
+    if not is_configured():
+        return
+    prefix = f"{settings.R2_PUBLIC_URL.rstrip('/')}/"
     if not file_url or not file_url.startswith(prefix):
         return
     try:

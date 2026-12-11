@@ -1,10 +1,6 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  turbopack: {
-    // Silence the workspace root detection warning
-    root: __dirname,
-  },
   images: {
     remotePatterns: [
       // Allow profile pics and materials from Cloudflare R2

@@ -1,17 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Eye, EyeOff } from "lucide-react";
-import { auth, ApiError } from "@/lib/api";
+import { auth, departments, ApiError, type Department } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+
+type RegisterGender = "MALE" | "FEMALE" | "OTHER" | undefined;
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -22,7 +24,14 @@ export default function RegisterPage() {
     email: "",
     password: "",
     semesterNumber: "1",
+    departmentCode: "",
+    gender: "",
   });
+  const [depts, setDepts] = useState<Department[]>([]);
+
+  useEffect(() => {
+    departments.list().then(setDepts).catch(() => {});
+  }, []);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -32,6 +41,10 @@ export default function RegisterPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (depts.length > 0 && !form.departmentCode) {
+      toast.error("Please select your department");
+      return;
+    }
     setLoading(true);
     try {
       const res = await auth.register({
@@ -40,6 +53,8 @@ export default function RegisterPage() {
         email: form.email,
         password: form.password,
         semesterNumber: parseInt(form.semesterNumber, 10),
+        departmentCode: form.departmentCode || undefined,
+        gender: (form.gender || undefined) as RegisterGender,
       });
       toast.success("Check your email for a 6-digit verification code.");
       router.push(`/verify-email?email=${encodeURIComponent(res.email)}`);
@@ -171,7 +186,7 @@ export default function RegisterPage() {
                   value={form.password}
                   onChange={(e) => set("password", e.target.value)}
                   required
-                  minLength={5}
+                  minLength={8}
                   autoComplete="new-password"
                   className="h-10 pr-11"
                 />
@@ -185,6 +200,39 @@ export default function RegisterPage() {
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+            </div>
+
+            {depts.length > 0 && (
+              <div className="space-y-1.5">
+                <Label>Department</Label>
+                <Select
+                  value={form.departmentCode}
+                  onValueChange={(v) => v !== null && set("departmentCode", v)}
+                >
+                  <SelectTrigger className="h-10 w-full">
+                    <SelectValue placeholder="Select your department" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {depts.map((d) => (
+                      <SelectItem key={d.code} value={d.code}>{d.code} — {d.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label>Gender <span className="text-muted-foreground font-normal">(optional)</span></Label>
+              <Select value={form.gender} onValueChange={(v) => v !== null && set("gender", v)}>
+                <SelectTrigger className="h-10 w-full">
+                  <SelectValue placeholder="Prefer not to say" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="MALE">Male</SelectItem>
+                  <SelectItem value="FEMALE">Female</SelectItem>
+                  <SelectItem value="OTHER">Other</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="space-y-1.5">
